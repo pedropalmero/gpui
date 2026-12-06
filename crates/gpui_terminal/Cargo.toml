@@ -28,3 +28,6 @@ log.workspace = true
 parking_lot.workspace = true
 raw-window-handle.workspace = true
 rayon.workspace = true
+
+[[example]]
+name = "rex_spike"
