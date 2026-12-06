@@ -147,6 +147,9 @@ pub struct MetalRenderer {
     /// rendering headlessly without reading pixels back.
     #[cfg(any(test, feature = "headless-renderer"))]
     headless_render_target: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
+    /// CPU-readable render target reused across `render_scene_to_pixels` calls.
+    #[cfg(feature = "offscreen")]
+    offscreen_target: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
 }
 
 impl MetalRenderer {
@@ -407,6 +410,8 @@ impl MetalRenderer {
             core_video_texture_cache,
             #[cfg(any(test, feature = "headless-renderer"))]
             headless_render_target: None,
+            #[cfg(feature = "offscreen")]
+            offscreen_target: None,
         })
     }
 
@@ -564,6 +569,73 @@ impl MetalRenderer {
         }
 
         Ok(command_buffer)
+    }
+
+    /// Renders the scene offscreen and replaces `pixels` with the result, as tightly packed
+    /// BGRA rows. Blocks until the GPU has finished.
+    #[cfg(feature = "offscreen")]
+    pub fn render_scene_to_pixels(
+        &mut self,
+        scene: &Scene,
+        size: Size<DevicePixels>,
+        pixels: &mut Vec<u8>,
+    ) -> Result<()> {
+        if size.width.0 <= 0 || size.height.0 <= 0 {
+            anyhow::bail!("Invalid size for render_scene_to_pixels: {:?}", size);
+        }
+        anyhow::ensure!(
+            self.is_apple_gpu,
+            "offscreen rendering requires an Apple GPU"
+        );
+        let (width, height) = (size.width.0 as usize, size.height.0 as usize);
+
+        objc2::rc::autoreleasepool(|_| {
+            let target = match self
+                .offscreen_target
+                .take()
+                .filter(|texture| texture.width() == width && texture.height() == height)
+            {
+                Some(target) => target,
+                None => {
+                    let descriptor = MTLTextureDescriptor::new();
+                    // SAFETY: The dimensions are positive and this descriptor creates a 2D texture.
+                    unsafe {
+                        descriptor.setWidth(width);
+                        descriptor.setHeight(height);
+                    }
+                    descriptor.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+                    descriptor.setUsage(MTLTextureUsage::RenderTarget);
+                    descriptor.setStorageMode(MTLStorageMode::Shared);
+                    self.device
+                        .newTextureWithDescriptor(&descriptor)
+                        .context("allocating offscreen render target")?
+                }
+            };
+
+            let command_buffer = self.render_frame(scene, &target, size)?;
+            command_buffer.commit();
+            command_buffer.waitUntilCompleted();
+
+            pixels.resize(width * height * 4, 0);
+            // SAFETY: `pixels` holds exactly `height` rows of `width * 4` bytes, and the GPU is done.
+            unsafe {
+                target.getBytes_bytesPerRow_fromRegion_mipmapLevel(
+                    ptr::NonNull::from(pixels.as_mut_slice()).cast(),
+                    width * 4,
+                    MTLRegion {
+                        origin: MTLOrigin { x: 0, y: 0, z: 0 },
+                        size: MTLSize {
+                            width,
+                            height,
+                            depth: 1,
+                        },
+                    },
+                    0,
+                );
+            }
+            self.offscreen_target = Some(target);
+            Ok(())
+        })
     }
 
     /// Renders the scene to a texture and returns the pixel data as a BGRA image.

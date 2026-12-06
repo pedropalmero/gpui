@@ -20,6 +20,8 @@ bench-support = ["gpui/bench-support", "headless-renderer"]
 test-support = ["gpui/test-support", "headless-renderer"]
 headless-renderer = ["gpui/headless-renderer"]
 runtime_shaders = []
+# Rendering to memory without a window, for `gpui_terminal`.
+offscreen = ["headless-renderer"]
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 anyhow.workspace = true
