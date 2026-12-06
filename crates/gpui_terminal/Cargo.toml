@@ -1,0 +1,30 @@
+[package]
+name = "gpui_terminal"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/gpui_terminal.rs"
+doctest = false
+
+[dependencies]
+gpui.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+anyhow.workspace = true
+base64 = "0.22"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+futures.workspace = true
+gpui_platform_macos = { workspace = true, features = ["font-kit"] }
+gpui_renderer_metal = { workspace = true, features = ["offscreen"] }
+gpui_util.workspace = true
+libc.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+raw-window-handle.workspace = true
+rayon.workspace = true
